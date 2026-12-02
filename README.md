@@ -1,5 +1,9 @@
 # 养成性价比计算器（载具零件 + 彩收藏 + 神火特工 + 神炼 + 矩阵小队）
 
+**在线使用：<https://stars2022052.github.io/growth-calculator/>**
+
+**GitHub 仓库：<https://github.com/Stars2022052/growth-calculator>**
+
 打开 `载具升星性价比计算器.html` 即可使用。单文件、无需联网、无需安装。
 
 页面顶部有五个大区：
