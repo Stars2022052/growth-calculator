@@ -4,7 +4,11 @@
 
 **GitHub 仓库：<https://github.com/Stars2022052/growth-calculator>**
 
-打开 `载具升星性价比计算器.html` 即可使用。单文件、无需联网、无需安装。
+在线版使用外链 `styles.css`、`calc.js`、`app.js` 和 `assets/` 图片，首屏 HTML 约 45KB；图片按需加载，弱网下也能先出计算界面。
+
+本地单文件版：打开 `载具升星性价比计算器.html` 即可使用，单文件、无需联网、无需安装。
+
+如果打开在线版只看到空壳、下拉框为空，请强制刷新（Ctrl+F5 / 清除缓存）或换 Chrome / Edge / 最新版微信；页面已内置“加载不完整”提示和刷新按钮。
 
 页面顶部有五个大区：
 
@@ -370,7 +374,17 @@
 
 ## 文件
 
-- `载具升星性价比计算器.html`：最终单文件计算器（图片已内嵌）
+### GitHub Pages 在线版
+
+- `index.html`：页面入口（外链 CSS/JS/图片）
+- `styles.css` / `calc.js` / `app.js`：样式与计算逻辑
+- `assets/`：22 张游戏图标
+- `.nojekyll`：关闭 Jekyll
+
+### 本地项目
+
+- `载具升星性价比计算器.html`：单文件离线版（图片已内嵌）
+- `site/`：网页版构建输出（`index.html` + 外链资源）
 - `preview.png` / `preview_mobile.png`：载具 / 零件区预览
 - `preview_collection.png` / `preview_collection_mobile.png`：彩收藏区预览
 - `preview_hero.png` / `preview_hero_mobile.png`：神火特工区预览
@@ -378,4 +392,5 @@
 - `preview_matrix.png` / `preview_matrix_mobile.png`：矩阵小队区预览
 - `src/`：源码（`calc.js` 计算引擎、`app.js` 页面逻辑、`styles.css` 样式、`index.template.html` 模板、`assets/` 图片）
 - `build.py`：把源码和图片打包成单文件 HTML
+- `build_web.py`：生成 GitHub Pages 用的外部资源版
 - `test_calc.js`：计算引擎测试
