@@ -47,6 +47,7 @@
     gold1: '{{IMG_PART_GOLD1}}',
     red: '{{IMG_PART_RED}}'
   };
+  var MODULE_ICON = '{{IMG_MODULE_CHIP}}';
 
   function $(id) { return document.getElementById(id); }
 
@@ -112,7 +113,25 @@
         red: toNumber($('red-' + key).value)
       };
     });
-    return { stars: stars, parts: parts, cores: toNumber($('cores').value) };
+    return {
+      stars: stars,
+      parts: parts,
+      limits: {
+        horse: toNumber($('limit-horse').value),
+        wolf: toNumber($('limit-wolf').value),
+        armor: 0
+      },
+      module: {
+        level: toNumber($('module-level').value),
+        parts: {
+          gold: toNumber($('module-gold').value),
+          gold1: toNumber($('module-gold1').value),
+          red: toNumber($('module-red').value)
+        }
+      },
+      score: toNumber($('vehicle-score').value),
+      cores: toNumber($('cores').value)
+    };
   }
 
   function partsInfo(state, key) {
@@ -125,6 +144,17 @@
     return { sum: sum, rangeBad: rangeBad, valid: !rangeBad && sum === C.PART_SLOTS };
   }
 
+  function modulePartsInfo(state) {
+    var p = state.module.parts;
+    var vals = [p.gold, p.gold1, p.red];
+    var sum = vals[0] + vals[1] + vals[2];
+    var slots = C.modulePartsAvailable(state.module.level);
+    var rangeBad = vals.some(function (n) {
+      return !Number.isInteger(n) || n < 0 || n > C.PART_SLOTS;
+    });
+    return { sum: sum, slots: slots, rangeBad: rangeBad, valid: !rangeBad && sum <= slots };
+  }
+
   function updateReadouts(state) {
     ORDER.forEach(function (key) {
       var info = partsInfo(state, key);
@@ -132,10 +162,12 @@
       var star = STARS[state.stars[key]] || STARS[0];
       var partTotal = C.assistPartTotal(p);
       var isArmor = key === 'armor';
-      var damage = isArmor ? star.armor + partTotal : partTotal * star.mult;
+      var limitLevel = isArmor ? 0 : Math.max(0, Math.min(C.LIMIT_MAX, state.limits[key] || 0));
+      var lim = isArmor ? 0 : (C.LIMIT_BONUS_CUM[limitLevel] || 0);
+      var damage = C.damageOf(key, state.stars[key], p, limitLevel);
       var formula = isArmor
         ? '基础 ' + fmtSmart(star.armor) + '% + 零件 ' + fmtSmart(partTotal) + '%'
-        : fmtSmart(partTotal) + '% × ' + Math.round(star.mult * 100) + '%';
+        : fmtSmart(partTotal) + '% × ' + Math.round((star.mult * 100 + lim) * 100) / 100 + '%';
 
       $('count-' + key).textContent = info.rangeBad ? '数量无效' : (info.sum + ' / 24');
       $('count-' + key).classList.toggle('bad', !info.valid);
@@ -164,7 +196,7 @@
     $('stat-max').textContent = fmtSmart(plan.maxDamage) + '%';
 
     if (!plan.rows.length) {
-      $('stat-cost').textContent = '已满星';
+      $('stat-cost').textContent = '已满星/极限';
       return;
     }
 
@@ -192,20 +224,37 @@
   function rowHtml(row, maxCum, maxStep) {
     var first = row.step === 1;
     var negative = row.stepEff < 0;
+    var limits = row.limits || { horse: 0, wolf: 0, armor: 0 };
 
     var chips = ORDER.map(function (key) {
-      if (key === row.vehicle) {
-        var jump = row.to - row.from;
-        var tip = '从' + row.fromStar + '升到' + row.toStar +
-          (jump > 1 ? '，包含 ' + jump + ' 档：' + packageBreakdown(row) : '');
-        return '<span class="chip changed" title="' + esc(tip) + '">' +
+      var lim = Math.max(0, limits[key] || 0);
+      var limSuffix = lim > 0 ? '·极限' + lim : '';
+
+      if (key === row.vehicle && row.type === 'limit') {
+        var jump = row.limitTo - row.limitFrom;
+        var tip = '极限提升 ' + row.limitFrom + '→' + row.limitTo +
+          '：' + fmtInt(row.stepFrag) + ' 传奇载具碎片（不耗核心）';
+        return '<span class="chip changed limit" title="' + esc(tip) + '">' +
           '<span class="n">' + VEHICLES[key].name + '</span>' +
-          '<span class="s">' + row.fromStar + '<span class="arrow">→</span>' + row.toStar + '</span>' +
-          (jump > 1 ? '<span class="jump">+' + jump + '档</span>' : '') +
+          '<span class="s">' + row.fromStar +
+            '·<span class="limit-text">极限' + row.limitFrom + '→' + row.limitTo + '</span></span>' +
+          '<span class="jump">+' + jump + '级</span>' +
+          '</span>';
+      }
+
+      if (key === row.vehicle) {
+        var starJump = row.to - row.from;
+        var starTip = '从' + row.fromStar + '升到' + row.toStar +
+          (starJump > 1 ? '，包含 ' + starJump + ' 档：' + packageBreakdown(row) : '') +
+          (lim > 0 ? '；极限等级保持 ' + lim : '');
+        return '<span class="chip changed" title="' + esc(starTip) + '">' +
+          '<span class="n">' + VEHICLES[key].name + '</span>' +
+          '<span class="s">' + row.fromStar + '<span class="arrow">→</span>' + row.toStar + limSuffix + '</span>' +
+          (starJump > 1 ? '<span class="jump">+' + starJump + '档</span>' : '') +
           '</span>';
       }
       return '<span class="chip"><span class="n">' + VEHICLES[key].name + '</span>' +
-        '<span class="s">' + STARS[row.state[key]].name + '</span></span>';
+        '<span class="s">' + STARS[row.state[key]].name + limSuffix + '</span></span>';
     }).join('');
 
     var lead = first
@@ -214,9 +263,15 @@
     var negTag = negative ? '<span class="row-tag bad">不划算</span>' : '';
     var rowClass = 'plan-row' + (first ? ' is-first' : '') + (negative ? ' is-negative' : '');
 
-    var stepCostTip = row.steps.length > 1
-      ? '包含 ' + row.steps.length + ' 档：' + packageBreakdown(row)
-      : '升到' + row.toStar + '：' + fmtInt(row.stepFrag) + '碎片 / ' + fmtInt(row.stepCore) + '核心';
+    var stepCostTip;
+    if (row.type === 'limit') {
+      stepCostTip = '极限 ' + row.limitFrom + '→' + row.limitTo + '：' +
+        fmtInt(row.stepFrag) + ' 传奇载具碎片 / 0 核心';
+    } else {
+      stepCostTip = row.steps.length > 1
+        ? '包含 ' + row.steps.length + ' 档：' + packageBreakdown(row)
+        : '升到' + row.toStar + '：' + fmtInt(row.stepFrag) + '碎片 / ' + fmtInt(row.stepCore) + '核心';
+    }
     var cumCostTip = '从当前状态累计：' + fmtInt(row.cumFrag) + '碎片 / ' +
       fmtInt(row.cumCore) + '核心' +
       (row.cumExtra ? '，其中补' + fmtInt(row.cumExtra) + '核心' : '');
@@ -271,7 +326,7 @@
 
   function renderTable(plan) {
     if (!plan.rows.length) {
-      showEmpty('已经全部满星', ['马、狼、战甲都达到红4，没有更多升星空间。']);
+      showEmpty('已经全部满星满极限', ['马、狼都达到红4 + 极限10，战甲达到红4，没有更多升星/极限空间。']);
       return;
     }
 
@@ -344,8 +399,9 @@
     var img = $('best-part-img');
 
     if (best) {
-      if (PART_ICONS[best.to]) {
-        img.src = PART_ICONS[best.to];
+      var icon = best.vehicle === 'module' ? MODULE_ICON : PART_ICONS[best.to];
+      if (icon) {
+        img.src = icon;
         img.alt = best.vehicleName + ' ' + best.label;
         img.hidden = false;
       } else {
@@ -380,7 +436,7 @@
     img.hidden = true;
     img.removeAttribute('src');
     $('best-part-name').textContent = '先补全零件配置';
-    $('best-part-desc').textContent = message || '把三辆载具的零件都凑满 24 个后，自动计算零件升级。';
+    $('best-part-desc').textContent = message || '把三辆载具的零件都凑满 24 个（通用模组不超过插槽数）后，自动计算零件升级。';
     $('best-part-rate').textContent = '—';
 
     Array.prototype.forEach.call(document.querySelectorAll('.rate-cell'), function (cell) {
@@ -426,16 +482,112 @@
     });
   }
 
+  function syncLimitLocks() {
+    ['horse', 'wolf'].forEach(function (key) {
+      var select = $('limit-' + key);
+      var red4 = Number($('star-' + key).value) === C.MAX_STAR;
+      select.disabled = !red4;
+      if (!red4) select.value = 0;
+    });
+  }
+
+  function renderModule(state) {
+    var info = modulePartsInfo(state);
+    var mt = C.moduleTotal(state, state.score);
+    var bonusPct = C.moduleBonusPct(mt.level);
+    var rawScore = Number(state.score);
+    if (!Number.isFinite(rawScore)) rawScore = 3200;
+    var scoreUsed = Math.max(2800, Math.min(4800, rawScore));
+    var scoreOut = rawScore < 2800 || rawScore > 4800;
+    var skill = C.expeditionK(scoreUsed) * 100;
+
+    $('module-slots').textContent = mt.slots;
+    $('module-bonus-pct').textContent = fmtSmart(bonusPct) + '%';
+    $('module-bonus-dmg').textContent = fmtSmart(mt.bonus) + '%';
+    $('module-part-total').textContent = fmtSmart(mt.partDamage) + '%';
+    $('module-total').textContent = fmtSmart(mt.total) + '%';
+    $('module-cost').textContent = fmtInt(mt.cost);
+    $('count-module').textContent = info.rangeBad ? '数量无效' : (info.sum + ' / ' + info.slots);
+    $('count-module').classList.toggle('bad', !info.valid);
+    var block = document.querySelector('.module-parts-block');
+    if (block) block.classList.toggle('has-error', !info.valid);
+
+    $('vehicle-skill').textContent = fmtSmart(skill) + '%';
+    var hint = $('vehicle-hint');
+    if (scoreOut) {
+      hint.textContent = '超出 2800–4800，已按 ' + fmtInt(scoreUsed) + ' 计算';
+      hint.classList.add('warn');
+    } else {
+      hint.textContent = '仅支持 2800–4800 · 分段插值';
+      hint.classList.remove('warn');
+    }
+  }
+
+  function renderLimit(state) {
+    var section = C.buildLimitSection(state);
+    ['horse', 'wolf'].forEach(function (key) {
+      var card = $('limit-next-' + key);
+      var p = section.perVehicle[key];
+      if (p.locked) {
+        card.innerHTML = '<span>' + VEHICLES[key].name + '</span><strong>需红4</strong><small>先升到红4后可提升</small>';
+        return;
+      }
+      if (p.maxed) {
+        card.innerHTML = '<span>' + VEHICLES[key].name + '</span><strong>极限已满</strong><small>0–10 级</small>';
+        return;
+      }
+      card.innerHTML = '<span>' + VEHICLES[key].name + ' · 极限' + p.limit + '→' + p.next + '</span>' +
+        '<strong>+' + fmtPart(p.gain) + '% / ' + fmtInt(p.frag) + '碎片</strong>' +
+        '<small>' + fmtEff(p.rate) + '% / 碎片</small>';
+    });
+  }
+
+  function populateReferenceTables() {
+    var m = '';
+    for (var i = 0; i <= C.MODULE_MAX; i++) {
+      m += '<tr><td>' + i + '</td><td>' + C.MODULE_SLOTS[i] + '</td><td>' +
+        fmtSmart(C.MODULE_BONUS_CUM[i]) + '%</td><td>' +
+        fmtInt(i === 0 ? 0 : C.MODULE_COSTS[i - 1]) + '</td><td>' +
+        fmtInt(C.MODULE_COST_CUM[i]) + '</td></tr>';
+    }
+    $('module-ref-body').innerHTML = m;
+
+    var l = '';
+    for (var j = 0; j <= C.LIMIT_MAX; j++) {
+      l += '<tr><td>' + j + '</td><td>+' + fmtSmart(C.LIMIT_BONUS_CUM[j]) + '%</td><td>' +
+        fmtInt(j === 0 ? 0 : C.LIMIT_COSTS[j - 1]) + '</td><td>' + fmtInt(C.LIMIT_COST_CUM[j]) + '</td></tr>';
+    }
+    $('limit-ref-body').innerHTML = l;
+  }
+
+  function populateModuleAndLimits() {
+    var moduleSelect = $('module-level');
+    moduleSelect.innerHTML = Array.apply(null, { length: C.MODULE_MAX + 1 }).map(function (_, i) {
+      return '<option value="' + i + '">' + i + ' 级</option>';
+    }).join('');
+
+    ['horse', 'wolf'].forEach(function (key) {
+      var select = $('limit-' + key);
+      select.innerHTML = Array.apply(null, { length: C.LIMIT_MAX + 1 }).map(function (_, i) {
+        return '<option value="' + i + '">' + i + ' 级</option>';
+      }).join('');
+    });
+    populateReferenceTables();
+  }
+
   function render() {
+    syncLimitLocks();
     var state = readState();
     updateReadouts(state);
+    renderModule(state);
+    renderLimit(state);
 
     var errors = C.validateInput(state);
     if (errors.length) {
       setStatsUnavailable();
       showEmpty('输入还没配好', errors.concat(['修正后会自动生成载具升星顺序。']));
       renderFragmentsUnavailable('补全输入后自动计算');
-      renderPartsUnavailable('把三辆载具的零件都凑满 24 个后，零件升级建议会自动出现。');
+      renderPartsUnavailable('把三辆载具的零件凑满 24 个（通用模组不超过插槽数）后，零件升级建议会自动出现。');
       return;
     }
 
@@ -475,6 +627,14 @@
       $('red-' + key).value = 12;
     });
 
+    $('limit-horse').value = 0;
+    $('limit-wolf').value = 0;
+    $('module-level').value = 0;
+    $('module-gold').value = 0;
+    $('module-gold1').value = 0;
+    $('module-red').value = 0;
+    $('vehicle-score').value = 3200;
+
     $('cores').value = 2;
   }
 
@@ -492,6 +652,29 @@
           render();
         });
       });
+    });
+
+    ['module-gold', 'module-gold1', 'module-red'].forEach(function (id) {
+      var input = $(id);
+      input.addEventListener('input', render);
+      input.addEventListener('blur', function () {
+        input.value = clampInt(input.value, 0, C.PART_SLOTS);
+        render();
+      });
+    });
+
+    ['horse', 'wolf'].forEach(function (key) {
+      $('limit-' + key).addEventListener('change', render);
+    });
+    $('module-level').addEventListener('change', render);
+
+    $('vehicle-score').addEventListener('input', render);
+    $('vehicle-score').addEventListener('blur', function () {
+      var input = $('vehicle-score');
+      var v = Math.round(Number(input.value));
+      if (!Number.isFinite(v)) v = 2800;
+      input.value = Math.max(2800, Math.min(4800, v));
+      render();
     });
 
     $('cores').addEventListener('input', render);
@@ -518,6 +701,7 @@
   }
 
   populateStars();
+  populateModuleAndLimits();
   applyDefaults();
   bind();
   render();
