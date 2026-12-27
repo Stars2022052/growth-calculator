@@ -46,6 +46,45 @@
   var PART_SLOTS = 24;
   var CORE_VALUE = 15;
   var MAX_STAR = STARS.length - 1;
+
+  // 载具极限提升（仅助战马/狼；红4后可用）
+  var LIMIT_MAX = 10;
+  var LIMIT_COSTS = [12, 20, 28, 36, 44, 52, 60, 68, 76, 84];
+  var LIMIT_BONUS_INC = [3, 4, 5, 5, 6, 6, 7, 8, 8, 9];
+  var LIMIT_COST_CUM = [0];
+  var LIMIT_BONUS_CUM = [0];
+  (function () {
+    var c = 0;
+    var b = 0;
+    LIMIT_COSTS.forEach(function (v, i) {
+      c += v;
+      b += LIMIT_BONUS_INC[i];
+      LIMIT_COST_CUM.push(c);
+      LIMIT_BONUS_CUM.push(b);
+    });
+  })();
+
+  // 载具零件通用模组（0~7级）
+  var MODULE_MAX = 7;
+  var MODULE_COSTS = [1, 2, 2, 3, 3, 4, 5];
+  var MODULE_SLOTS = [0, 6, 12, 12, 18, 18, 24, 24];
+  var MODULE_BONUS_INC = [4, 0, 1.3, 0, 1.7, 0, 2.5];
+  var MODULE_COST_CUM = [0];
+  var MODULE_BONUS_CUM = [0];
+  (function () {
+    var c = 0;
+    var b = 0;
+    MODULE_COSTS.forEach(function (v, i) {
+      c += v;
+      b += MODULE_BONUS_INC[i];
+      MODULE_COST_CUM.push(c);
+      MODULE_BONUS_CUM.push(b);
+    });
+  })();
+
+  // 游戏更新：远征分数对应的“技能伤害/系数”整体 +300%。
+  // 旧 K（21~41）→ 新 K = 旧 K + 3；页面显示的系数仍为 K×100%。
+  var EXPEDITION_SKILL_OFFSET = 300;
   var VEHICLES = {
     horse: { name: '马', role: '助战', assist: true },
     wolf:  { name: '狼', role: '助战', assist: true },
@@ -264,20 +303,85 @@
            (Number(p.red) || 0) * PART.red;
   }
 
-  /** 单辆载具在指定星级时的技能伤害（百分点，例如 1034.88 表示 1034.88%）。 */
-  function damageOf(vehicle, starIndex, parts) {
+  function clampLimit(level) {
+    var n = Math.floor(Number(level) || 0);
+    return Math.max(0, Math.min(LIMIT_MAX, n));
+  }
+
+  function limitBonus(level) {
+    return LIMIT_BONUS_CUM[clampLimit(level)] || 0;
+  }
+
+  function moduleLevelOf(input) {
+    var m = input && input.module ? input.module : (input || {});
+    var level = Math.floor(Number(m.level) || 0);
+    return Math.max(0, Math.min(MODULE_MAX, level));
+  }
+
+  function modulePartsAvailable(level) {
+    return MODULE_SLOTS[Math.max(0, Math.min(MODULE_MAX, Math.floor(Number(level) || 0)))] || 0;
+  }
+
+  function modulePartTotal(parts) {
+    return assistPartTotal(parts);
+  }
+
+  function moduleBonusPct(level) {
+    var lv = Math.max(0, Math.min(MODULE_MAX, Math.floor(Number(level) || 0)));
+    return MODULE_BONUS_CUM[lv] || 0;
+  }
+
+  /**
+   * 通用模组独立增伤等效技能伤害。
+   * 载具增伤 b%（例如 4）等效于 b% ×（号技能伤害 + 100%）。
+   * 号技能伤害 = 远征分数对应的技能伤害（已整体 +300%）。
+   */
+  function moduleBonus(level, score) {
+    var bonus = moduleBonusPct(level);
+    if (bonus <= 0) return 0;
+    var scoreUsed = Number.isFinite(Number(score)) ? Number(score) : 3200;
+    var skillDamage = expeditionK(scoreUsed) * 100;
+    return bonus * (skillDamage + 100) / 100;
+  }
+
+  function moduleTotal(input, score) {
+    var m = input && input.module ? input.module : (input || {});
+    var level = moduleLevelOf(m);
+    var parts = m.parts || { gold: 0, gold1: 0, red: 0 };
+    var partDamage = modulePartTotal(parts);
+    var bonus = moduleBonus(level, score);
+    return {
+      level: level,
+      slots: modulePartsAvailable(level),
+      partDamage: partDamage,
+      bonus: bonus,
+      total: partDamage + bonus,
+      cost: MODULE_COST_CUM[level]
+    };
+  }
+
+  /** 单辆载具在指定星级/极限等级时的技能伤害（百分点）。 */
+  function damageOf(vehicle, starIndex, parts, limitLevel) {
     var s = STARS[Math.max(0, Math.min(MAX_STAR, starIndex))];
     if (VEHICLES[vehicle].assist) {
-      return assistPartTotal(parts) * s.mult;
+      var lv = starIndex === MAX_STAR ? clampLimit(limitLevel) : 0;
+      var mult = s.mult + limitBonus(lv) / 100;
+      return assistPartTotal(parts) * mult;
     }
     return s.armor + assistPartTotal(parts);
   }
 
-  /** 当前三辆载具的总技能伤害。 */
-  function totalDamage(stars, parts) {
-    return damageOf('horse', stars.horse, parts.horse) +
-           damageOf('wolf', stars.wolf, parts.wolf) +
-           damageOf('armor', stars.armor, parts.armor);
+  /** 当前三辆载具的总技能伤害（不含通用模组）。 */
+  function totalDamage(stars, parts, limits) {
+    var lim = limits || {};
+    return damageOf('horse', stars.horse, parts.horse, lim.horse) +
+           damageOf('wolf', stars.wolf, parts.wolf, lim.wolf) +
+           damageOf('armor', stars.armor, parts.armor, 0);
+  }
+
+  /** 三辆载具 + 通用模组的当前总伤害。 */
+  function totalAllDamage(stars, parts, limits, module, score) {
+    return totalDamage(stars, parts, limits) + moduleTotal(module || {}, score).total;
   }
 
   /** 从 fromStar 升到 toStar 的累计消耗（不含 fromStar 本身）。 */
@@ -331,6 +435,37 @@
     if (!Number.isInteger(cores) || cores < 0) {
       errors.push('仓库核心：需为 0 以上的整数');
     }
+
+    ['horse', 'wolf'].forEach(function (key) {
+      var lv = input.limits ? input.limits[key] : 0;
+      if (!Number.isInteger(Number(lv)) || Number(lv) < 0 || Number(lv) > LIMIT_MAX) {
+        errors.push(VEHICLES[key].name + '：极限提升等级需为 0–10 的整数');
+      }
+      if (input.stars && input.stars[key] < MAX_STAR && Number(lv) > 0) {
+        errors.push(VEHICLES[key].name + '：极限提升需要先到红4');
+      }
+    });
+
+    if (input.module) {
+      var ml = Number(input.module.level);
+      if (!Number.isInteger(ml) || ml < 0 || ml > MODULE_MAX) {
+        errors.push('通用模组：等级需为 0–7 的整数');
+      } else {
+        var mp = input.module.parts || {};
+        var mv = [mp.gold, mp.gold1, mp.red].map(Number);
+        var mgood = mv.every(function (n) { return Number.isInteger(n) && n >= 0 && n <= PART_SLOTS; });
+        if (!mgood) {
+          errors.push('通用模组：零件数量需为 0–24 的整数');
+        } else {
+          var msum = mv[0] + mv[1] + mv[2];
+          var mslots = modulePartsAvailable(ml);
+          if (msum > mslots) {
+            errors.push('通用模组：已放 ' + msum + ' 个零件，超过当前 ' + mslots + ' 个插槽');
+          }
+        }
+      }
+    }
+
     return errors;
   }
 
@@ -338,9 +473,9 @@
    * 评估一次「从 from 星升到 to 星」的打包升级。
    * 打包升级会一次性付清中间所有星级，因此可以避免单独列出负收益的过渡星。
    */
-  function evaluateUpgrade(vehicle, fromStar, toStar, parts, stock) {
+  function evaluateUpgrade(vehicle, fromStar, toStar, parts, stock, limitLevel) {
     var cost = sumCost(fromStar, toStar);
-    var raw = damageOf(vehicle, toStar, parts) - damageOf(vehicle, fromStar, parts);
+    var raw = damageOf(vehicle, toStar, parts, limitLevel) - damageOf(vehicle, fromStar, parts, limitLevel);
     var extra = Math.max(0, cost.core - Math.max(0, stock));
     var net = raw - CORE_VALUE * extra;
     var eff = cost.frag > 0 ? net / cost.frag : 0;
@@ -351,9 +486,14 @@
     }
 
     return {
+      type: 'star',
       vehicle: vehicle,
       from: fromStar,
       to: toStar,
+      fromStar: STARS[fromStar].name,
+      toStar: STARS[toStar].name,
+      limitFrom: limitLevel || 0,
+      limitTo: limitLevel || 0,
       frag: cost.frag,
       core: cost.core,
       raw: raw,
@@ -364,12 +504,44 @@
     };
   }
 
+  /** 极限提升候选：只耗碎片，不耗核心；仅助战且红4。 */
+  function evaluateLimit(vehicle, fromLimit, toLimit, parts) {
+    var fromL = clampLimit(fromLimit);
+    var toL = clampLimit(toLimit);
+    if (toL <= fromL) return null;
+    var frag = LIMIT_COST_CUM[toL] - LIMIT_COST_CUM[fromL];
+    var partTotal = assistPartTotal(parts);
+    var raw = partTotal * (LIMIT_BONUS_CUM[toL] - LIMIT_BONUS_CUM[fromL]) / 100;
+    return {
+      type: 'limit',
+      vehicle: vehicle,
+      from: MAX_STAR,
+      to: MAX_STAR,
+      fromStar: STARS[MAX_STAR].name,
+      toStar: STARS[MAX_STAR].name,
+      limitFrom: fromL,
+      limitTo: toL,
+      frag: frag,
+      core: 0,
+      raw: raw,
+      extra: 0,
+      net: raw,
+      eff: frag > 0 ? raw / frag : 0,
+      steps: []
+    };
+  }
+
   function compareCandidates(a, b) {
     if (Math.abs(b.eff - a.eff) > 1e-9) return b.eff - a.eff;
     // 同性价比时优先更短、更容易达成的档位
     if (a.frag !== b.frag) return a.frag - b.frag;
     if (Math.abs(b.net - a.net) > 1e-9) return b.net - a.net;
-    return ORDER.indexOf(a.vehicle) - ORDER.indexOf(b.vehicle);
+    var ai = ORDER.indexOf(a.vehicle);
+    var bi = ORDER.indexOf(b.vehicle);
+    if (ai !== bi) return ai - bi;
+    // 同一载具完全同值时，先升星后极限，保持原有行为
+    if (a.type !== b.type) return a.type === 'star' ? -1 : 1;
+    return 0;
   }
 
   /**
@@ -395,12 +567,29 @@
       wolf: input.stars.wolf,
       armor: input.stars.armor
     };
+    var limits = { horse: 0, wolf: 0, armor: 0 };
+    ['horse', 'wolf'].forEach(function (key) {
+      var lv = input.limits ? input.limits[key] : 0;
+      limits[key] = stars[key] === MAX_STAR ? clampLimit(lv) : 0;
+    });
+
     var parts = input.parts || {};
+    var module = {
+      level: moduleLevelOf(input),
+      parts: (input.module && input.module.parts) || { gold: 0, gold1: 0, red: 0 }
+    };
+
+    var rawScore = Number(input.score);
+    if (!Number.isFinite(rawScore)) rawScore = 3200;
+    var scoreUsed = Math.max(2800, Math.min(4800, rawScore));
+    var scoreOut = rawScore < 2800 || rawScore > 4800;
+
     var stock0 = Math.max(0, Math.floor(Number(input.cores) || 0));
     var stock = stock0;
-    var startDamage = totalDamage(stars, parts);
+    var startDamage = totalAllDamage(stars, parts, limits, module, scoreUsed);
     var maxStars = { horse: MAX_STAR, wolf: MAX_STAR, armor: MAX_STAR };
-    var maxDamage = totalDamage(maxStars, parts);
+    var maxLimits = { horse: LIMIT_MAX, wolf: LIMIT_MAX, armor: 0 };
+    var maxDamage = totalAllDamage(maxStars, parts, maxLimits, module, scoreUsed);
 
     var rows = [];
     var cumFrag = 0;
@@ -410,41 +599,65 @@
     var guard = 0;
 
     while (guard++ < 64) {
-      var open = ORDER.some(function (key) { return stars[key] < MAX_STAR; });
+      var open = ORDER.some(function (key) {
+        return stars[key] < MAX_STAR ||
+          (VEHICLES[key].assist && stars[key] === MAX_STAR && limits[key] < LIMIT_MAX);
+      });
       if (!open) break;
 
       var candidates = [];
       ORDER.forEach(function (key) {
-        for (var to = stars[key] + 1; to <= MAX_STAR; to++) {
-          candidates.push(evaluateUpgrade(key, stars[key], to, parts[key], stock));
+        if (stars[key] < MAX_STAR) {
+          for (var to = stars[key] + 1; to <= MAX_STAR; to++) {
+            candidates.push(evaluateUpgrade(key, stars[key], to, parts[key], stock, limits[key]));
+          }
+        }
+        if (VEHICLES[key].assist && stars[key] === MAX_STAR && limits[key] < LIMIT_MAX) {
+          for (var toL = limits[key] + 1; toL <= LIMIT_MAX; toL++) {
+            candidates.push(evaluateLimit(key, limits[key], toL, parts[key]));
+          }
         }
       });
       candidates.sort(compareCandidates);
       var pick = candidates[0];
       if (!pick) break;
 
-      stock -= Math.min(stock, pick.core);
+      if (pick.type === 'star') {
+        stock -= Math.min(stock, pick.core);
+        stars[pick.vehicle] = pick.to;
+      } else {
+        limits[pick.vehicle] = pick.limitTo;
+      }
+
       cumFrag += pick.frag;
       cumCore += pick.core;
       cumExtra += pick.extra;
       cumRaw += pick.raw;
-      stars[pick.vehicle] = pick.to;
 
       var state = {
         horse: stars.horse,
         wolf: stars.wolf,
         armor: stars.armor
       };
+      var stateLimits = {
+        horse: limits.horse,
+        wolf: limits.wolf,
+        armor: limits.armor
+      };
       var cumNet = cumRaw - CORE_VALUE * cumExtra;
 
       rows.push({
         step: rows.length + 1,
+        type: pick.type,
         vehicle: pick.vehicle,
         from: pick.from,
         to: pick.to,
-        fromStar: STARS[pick.from].name,
-        toStar: STARS[pick.to].name,
+        fromStar: pick.fromStar,
+        toStar: pick.toStar,
+        limitFrom: pick.limitFrom,
+        limitTo: pick.limitTo,
         state: state,
+        limits: stateLimits,
         rawGain: pick.raw,
         stepFrag: pick.frag,
         stepCore: pick.core,
@@ -459,7 +672,8 @@
         cumEff: cumFrag > 0 ? cumNet / cumFrag : 0,
         totalDamage: startDamage + cumRaw,
         stockAfter: stock,
-        steps: pick.steps
+        steps: pick.steps,
+        limitFromIncrement: pick.limitTo - pick.limitFrom
       });
     }
 
@@ -475,7 +689,10 @@
       totalFrag: last ? last.cumFrag : 0,
       totalCore: last ? last.cumCore : 0,
       totalExtra: last ? last.cumExtra : 0,
-      stock0: stock0
+      stock0: stock0,
+      scoreUsed: scoreUsed,
+      scoreOut: scoreOut,
+      module: module
     };
   }
 
@@ -483,23 +700,29 @@
    * 零件升级时，1 点零件伤害在对应载具上实际折算成多少技能伤害。
    * 战甲出战，零件 100% 生效；马 / 狼按星级同步率生效。
    */
-  function vehiclePartMultiplier(vehicle, stars) {
+  function vehiclePartMultiplier(vehicle, stars, limits) {
+    if (vehicle === 'module') return 1;
     if (!VEHICLES[vehicle].assist) return 1;
     var idx = Math.max(0, Math.min(MAX_STAR, Number(stars[vehicle]) || 0));
-    return STARS[idx].mult;
+    var lim = limits ? clampLimit(limits[vehicle] || 0) : 0;
+    return STARS[idx].mult + (idx === MAX_STAR ? limitBonus(lim) / 100 : 0);
   }
 
   function partUpgradeOptions(input) {
     var options = [];
-    ORDER.forEach(function (key) {
-      var p = (input.parts && input.parts[key]) || {};
-      var mult = vehiclePartMultiplier(key, input.stars);
+    var targets = ORDER.concat(['module']);
+    targets.forEach(function (key) {
+      var p = key === 'module'
+        ? ((input.module && input.module.parts) || {})
+        : ((input.parts && input.parts[key]) || {});
+      var mult = vehiclePartMultiplier(key, input.stars, input.limits);
+      var vehicleName = key === 'module' ? '通用模组' : VEHICLES[key].name;
       PART_UPGRADES.forEach(function (upgrade) {
         var count = Number(p[upgrade.from]) || 0;
         var damage = upgrade.delta * mult;
         options.push({
           vehicle: key,
-          vehicleName: VEHICLES[key].name,
+          vehicleName: vehicleName,
           from: upgrade.from,
           to: upgrade.to,
           label: upgrade.label,
@@ -527,7 +750,8 @@
     available.sort(function (a, b) {
       if (Math.abs(b.rate - a.rate) > 1e-9) return b.rate - a.rate;
       if (Math.abs(b.damage - a.damage) > 1e-9) return b.damage - a.damage;
-      return ORDER.indexOf(a.vehicle) - ORDER.indexOf(b.vehicle);
+      var targets = ORDER.concat(['module']);
+      return targets.indexOf(a.vehicle) - targets.indexOf(b.vehicle);
     });
 
     var best = available[0] || null;
@@ -655,18 +879,91 @@
   }
 
   /**
-   * 远征分数 → 系数 K（21~41）。
-   * 表格点为：2800:21, 3000:22.5, 3200:24, 3400:25.75,
-   * 3600:27.5, 3800:29.25, 4000:31, 4200:33.5, 4400:36, 4600:38.5, 4800:41。
-   * 分段线性插值，支持区间内任意分数。
+   * 载具极限提升区：仅马/狼（助战），红4后可用；只耗碎片，不耗核心。
    */
-  function expeditionK(score) {
+  function buildLimitSection(input) {
+    var perVehicle = {};
+    ['horse', 'wolf'].forEach(function (key) {
+      var star = input.stars[key];
+      var lv = star === MAX_STAR ? clampLimit(input.limits ? input.limits[key] : 0) : 0;
+      var partTotal = assistPartTotal(input.parts[key]);
+      if (star < MAX_STAR) {
+        perVehicle[key] = {
+          vehicle: key, locked: true, maxed: false,
+          detail: '需先把' + VEHICLES[key].name + '升到红4',
+          limit: 0, rate: 0, gain: 0, frag: 0
+        };
+        return;
+      }
+      if (lv >= LIMIT_MAX) {
+        perVehicle[key] = {
+          vehicle: key, locked: false, maxed: true,
+          detail: '极限提升已满 10 级',
+          limit: lv, rate: 0, gain: 0, frag: 0
+        };
+        return;
+      }
+      var next = lv + 1;
+      var frag = LIMIT_COSTS[next - 1];
+      var gain = partTotal * LIMIT_BONUS_INC[next - 1] / 100;
+      perVehicle[key] = {
+        vehicle: key, locked: false, maxed: false,
+        detail: VEHICLES[key].name + ' 红4 · 极限' + lv + '→' + next + ' · ' + frag + ' 片',
+        limit: lv, next: next, frag: frag,
+        gain: gain, rate: frag > 0 ? gain / frag : 0
+      };
+    });
+
+    var candidates = ['horse', 'wolf'].filter(function (key) {
+      return !perVehicle[key].locked && !perVehicle[key].maxed && perVehicle[key].rate > 0;
+    });
+    var bestRate = candidates.length
+      ? Math.max.apply(null, candidates.map(function (key) { return perVehicle[key].rate; }))
+      : 0;
+    var topKeys = candidates.filter(function (key) {
+      return Math.abs(perVehicle[key].rate - bestRate) < 1e-9;
+    });
+
+    var levels = [];
+    for (var i = 0; i <= LIMIT_MAX; i++) {
+      levels.push({
+        level: i,
+        cost: i === 0 ? 0 : LIMIT_COSTS[i - 1],
+        cumCost: LIMIT_COST_CUM[i],
+        bonus: i === 0 ? 0 : LIMIT_BONUS_INC[i - 1],
+        cumBonus: LIMIT_BONUS_CUM[i]
+      });
+    }
+
+    return {
+      perVehicle: perVehicle,
+      bestRate: bestRate,
+      topKeys: topKeys,
+      levels: levels
+    };
+  }
+
+  /**
+   * 远征分数 → 系数 K（含 +300% 更新）。
+   * 旧表点为：2800:21, 3000:22.5, 3200:24, 3400:25.75,
+   * 3600:27.5, 3800:29.25, 4000:31, 4200:33.5, 4400:36, 4600:38.5, 4800:41。
+   * 现在整体 +300%，即旧 K + 3。
+   */
+  function baseExpeditionK(score) {
     var s = Number(score);
     if (!Number.isFinite(s)) s = 2800;
     s = Math.max(2800, Math.min(4800, s));
     if (s <= 3200) return 21 + (s - 2800) * 1.5 / 200;
     if (s <= 4000) return 24 + (s - 3200) * 1.75 / 200;
     return 31 + (s - 4000) * 2.5 / 200;
+  }
+
+  /**
+   * 游戏更新后：远征分数对应的“技能伤害/系数”整体 +300%。
+   * 旧 K（21~41）→ 新 K = 旧 K + 3；页面显示的系数仍为 K×100%。
+   */
+  function expeditionK(score) {
+    return baseExpeditionK(score) + EXPEDITION_SKILL_OFFSET / 100;
   }
 
   function collectionStarGain(star, k) {
@@ -1244,19 +1541,40 @@
     VEHICLES: VEHICLES,
     ORDER: ORDER,
     MAX_STAR: MAX_STAR,
+    LIMIT_MAX: LIMIT_MAX,
+    LIMIT_COSTS: LIMIT_COSTS,
+    LIMIT_COST_CUM: LIMIT_COST_CUM,
+    LIMIT_BONUS_INC: LIMIT_BONUS_INC,
+    LIMIT_BONUS_CUM: LIMIT_BONUS_CUM,
+    MODULE_MAX: MODULE_MAX,
+    MODULE_COSTS: MODULE_COSTS,
+    MODULE_COST_CUM: MODULE_COST_CUM,
+    MODULE_SLOTS: MODULE_SLOTS,
+    MODULE_BONUS_INC: MODULE_BONUS_INC,
+    MODULE_BONUS_CUM: MODULE_BONUS_CUM,
+    EXPEDITION_SKILL_OFFSET: EXPEDITION_SKILL_OFFSET,
+    moduleLevelOf: moduleLevelOf,
+    modulePartsAvailable: modulePartsAvailable,
+    moduleBonusPct: moduleBonusPct,
+    moduleBonus: moduleBonus,
+    moduleTotal: moduleTotal,
     assistPartTotal: assistPartTotal,
     damageOf: damageOf,
     totalDamage: totalDamage,
+    totalAllDamage: totalAllDamage,
     sumCost: sumCost,
     evaluateUpgrade: evaluateUpgrade,
+    evaluateLimit: evaluateLimit,
     validateInput: validateInput,
     buildPlan: buildPlan,
     vehiclePartMultiplier: vehiclePartMultiplier,
     buildPartSection: buildPartSection,
     buildFragmentSection: buildFragmentSection,
+    buildLimitSection: buildLimitSection,
     FRAGMENT_ITEMS: FRAGMENT_ITEMS,
     COLLECTION_STARS: COLLECTION_STARS,
     COLLECTION_MAX: COLLECTION_MAX,
+    baseExpeditionK: baseExpeditionK,
     expeditionK: expeditionK,
     buildCollectionPlan: buildCollectionPlan,
     HEROES: HEROES,
