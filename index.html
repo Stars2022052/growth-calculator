@@ -214,15 +214,111 @@
       </div>
     </section>
 
+    <section class="module-panel" aria-label="载具通用模组与极限提升">
+      <div class="module-head">
+        <div class="module-title">
+          <div class="module-kicker">载具零件通用模组 · 载具极限提升</div>
+          <h3>通用模组与极限提升</h3>
+          <p>通用模组按 100% 同步计入；极限提升仅马 / 狼，红4 后开放，只耗传奇载具碎片。</p>
+        </div>
+        <div class="module-score-card">
+          <label for="vehicle-score">远征技能伤害（系数）</label>
+          <input id="vehicle-score" class="score-input" type="number" min="2800" max="4800" step="1" inputmode="numeric" value="3200">
+          <div class="module-score-line">当前 <strong id="vehicle-skill">—</strong><span>用于通用模组独立增伤</span></div>
+          <div class="module-hint" id="vehicle-hint">仅支持 2800–4800 · 分段插值</div>
+        </div>
+      </div>
+
+      <div class="module-grid">
+        <div class="module-card">
+          <div class="module-card-head">
+            <div><span class="module-name">通用模组</span><span class="module-tag">100% 同步</span></div>
+            <label class="module-level-label" for="module-level">等级</label>
+            <div class="select-wrap module-level-wrap"><select id="module-level" class="star-select"></select></div>
+          </div>
+          <div class="module-stats">
+            <span>插槽 <strong id="module-slots">0</strong> / 24</span>
+            <span>载具增伤 <strong id="module-bonus-pct">0%</strong></span>
+            <span>独立等效 <strong id="module-bonus-dmg">0%</strong></span>
+          </div>
+          <div class="parts-block module-parts-block">
+            <div class="parts-head">
+              <span>模组零件</span>
+              <span class="parts-count" id="count-module">0 / 0</span>
+            </div>
+            <div class="parts-inputs">
+              <label class="part-input">
+                <span class="dot gold" aria-hidden="true"></span><span>金</span>
+                <input id="module-gold" type="number" min="0" max="24" step="1" inputmode="numeric" value="0" aria-label="通用模组的金色零件数量">
+              </label>
+              <label class="part-input">
+                <span class="dot gold1" aria-hidden="true"></span><span>金+1</span>
+                <input id="module-gold1" type="number" min="0" max="24" step="1" inputmode="numeric" value="0" aria-label="通用模组的金+1零件数量">
+              </label>
+              <label class="part-input">
+                <span class="dot red" aria-hidden="true"></span><span>红</span>
+                <input id="module-red" type="number" min="0" max="24" step="1" inputmode="numeric" value="0" aria-label="通用模组的红色零件数量">
+              </label>
+            </div>
+            <div class="parts-total"><span>零件总伤害</span><strong id="module-part-total">0%</strong></div>
+          </div>
+          <div class="module-contribution"><span>当前模组贡献</span><strong id="module-total">0%</strong></div>
+          <div class="module-note">独立增伤 = 载具增伤% ×（远征技能伤害 + 100%）；累计模组 <span id="module-cost">0</span></div>
+        </div>
+
+        <div class="limit-card">
+          <div class="limit-head">
+            <div><span class="limit-name">载具极限提升</span><span class="limit-tag">仅助战 · 红4 后</span></div>
+            <span class="limit-resource"><img src="assets/limit-frag.png" alt="传奇载具碎片">传奇载具碎片</span>
+          </div>
+          <div class="limit-selects">
+            <label class="limit-select">
+              <span>马 极限等级</span>
+              <div class="select-wrap"><select id="limit-horse" class="star-select"></select></div>
+            </label>
+            <label class="limit-select">
+              <span>狼 极限等级</span>
+              <div class="select-wrap"><select id="limit-wolf" class="star-select"></select></div>
+            </label>
+          </div>
+          <div class="limit-next-grid">
+            <div class="limit-next-card" id="limit-next-horse">—</div>
+            <div class="limit-next-card" id="limit-next-wolf">—</div>
+          </div>
+          <div class="limit-note">只消耗传奇载具碎片，不消耗核心；可随时回退至 0–10 级。</div>
+        </div>
+      </div>
+
+      <details class="ref-details">
+        <summary>等级参考表（通用模组 0–7 / 极限提升 0–10）</summary>
+        <div class="ref-grid">
+          <div>
+            <div class="ref-title">通用模组</div>
+            <table class="ref-table">
+              <thead><tr><th>等级</th><th>插槽</th><th>载具增伤</th><th>单级模组</th><th>累计模组</th></tr></thead>
+              <tbody id="module-ref-body"></tbody>
+            </table>
+          </div>
+          <div>
+            <div class="ref-title">极限提升</div>
+            <table class="ref-table">
+              <thead><tr><th>等级</th><th>累计同步</th><th>单级碎片</th><th>累计碎片</th></tr></thead>
+              <tbody id="limit-ref-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </details>
+    </section>
+
     <section class="results" aria-label="载具升星顺序">
       <div class="results-head">
         <div class="results-title">
           <h2>载具升星顺序</h2>
-          <p>每一步都取当前性价比最高的升法<span class="mobile-hint"> · 表格可左右滑动</span></p>
+          <p>每一步都取当前性价比最高的升星 / 极限提升<span class="mobile-hint"> · 表格可左右滑动</span></p>
         </div>
         <div class="stats">
           <div class="stat"><span>当前总技能伤害</span><b id="stat-current">—</b></div>
-          <div class="stat"><span>满星总技能伤害</span><b id="stat-max">—</b></div>
+          <div class="stat"><span>满星满极限总技能伤害</span><b id="stat-max">—</b></div>
           <div class="stat"><span>升满消耗</span><b id="stat-cost">—</b></div>
         </div>
       </div>
@@ -240,7 +336,7 @@
           </colgroup>
           <thead>
             <tr>
-              <th scope="col" title="该行目标状态下，马 / 狼 / 战甲分别处于几星">目标星级<small>马 · 狼 · 战甲</small></th>
+              <th scope="col" title="该行目标状态下，马 / 狼 / 战甲分别处于几星，以及马/狼的极限等级">目标状态<small>马 · 狼 · 战甲 · 极限</small></th>
               <th scope="col" title="该行目标状态的总技能伤害 − 当前总技能伤害">累计技能<br>伤害提升<small>技能伤害 %</small></th>
               <th scope="col" title="该行目标状态的总技能伤害 − 上一行的总技能伤害">本档技能<br>伤害提升<small>技能伤害 %</small></th>
               <th scope="col" title="从当前状态升到该行，累计需要的载具碎片与核心">累计消耗<small>碎片 · 核心</small></th>
@@ -262,6 +358,7 @@
       <div class="footnote">
         <p><b>性价比</b> =（技能伤害提升 − 额外核心 × 15%）÷ 消耗碎片；核心优先消耗仓库库存。</p>
         <p>零件伤害：金 27% · 金+1 35% · 红 42%；每辆载具 24 个零件，战甲按 100%、马 / 狼按同步率计入。</p>
+        <p>通用模组：100% 同步，独立增伤按“载具增伤% ×（远征技能伤害 + 100%）”折算；极限提升只耗传奇载具碎片，不耗核心。</p>
       </div>
     </section>
 
@@ -314,7 +411,7 @@
       <div class="parts-section-head">
         <div class="parts-title">
           <h2>零件升级</h2>
-          <p>按当前星级，计算每 1 个紫零件的技能伤害收益</p>
+          <p>按当前星级 / 通用模组，计算每 1 个紫零件的技能伤害收益</p>
         </div>
         <div class="parts-combo">2 紫 → 紫+1 · 2 紫+1 → 金 · 3 金 → 金+1 · 3 金+1 → 红</div>
       </div>
@@ -346,6 +443,11 @@
             <span class="rate-vehicle"><i class="rate-dot armor"></i>战甲</span>
             <div class="rate-cell" data-vehicle="armor" data-upgrade="gold"><strong>—</strong><small>0 件</small></div>
             <div class="rate-cell" data-vehicle="armor" data-upgrade="gold1"><strong>—</strong><small>0 件</small></div>
+          </div>
+          <div class="rate-row">
+            <span class="rate-vehicle"><i class="rate-dot module"></i>通用模组</span>
+            <div class="rate-cell" data-vehicle="module" data-upgrade="gold"><strong>—</strong><small>0 件</small></div>
+            <div class="rate-cell" data-vehicle="module" data-upgrade="gold1"><strong>—</strong><small>0 件</small></div>
           </div>
         </div>
       </div>
@@ -406,7 +508,7 @@
         </article>
       </div>
 
-      <p class="parts-note">零件合成：2 紫 → 紫+1，2 紫+1 → 金，3 金 → 金+1，3 金+1 → 红；即 1 金 = 4 紫，1 金+1 = 12 紫，1 红 = 36 紫。道具技能伤害按当前最优零件档位的每紫收益折算；钥匙平均 0.39 紫/把。零件升级收益独立显示，不计入上方载具升星顺序。</p>
+      <p class="parts-note">零件合成：2 紫 → 紫+1，2 紫+1 → 金，3 金 → 金+1，3 金+1 → 红；即 1 金 = 4 紫，1 金+1 = 12 紫，1 红 = 36 紫。道具技能伤害按当前最优零件档位的每紫收益折算；钥匙平均 0.39 紫/把。零件升级收益独立显示，不计入上方载具升星顺序。通用模组的零件同样按 100% 同步；马 / 狼的零件倍率会随极限提升变化。</p>
     </section>
     </div>
 
